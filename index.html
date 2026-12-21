@@ -1,192 +1,47 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Beat the Solver</title>
-<meta name="claude:search" content="A small energy scheduling game with made-up prices. Place six one-hour blocks of a factory batch across a day in 15-minute steps, then compare your cost with an exact solver. It can also play your schedule as a rhythm.">
-<style>
-:root{--bg:#fff;--ink:#191919;--mute:#666;--line:#e6e6e6;--base:#c9c9c9;--price:#257de0;--you:#f47230;--best:#00b894;--card:#f6f6f4}
-@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){--bg:#191919;--ink:#efefef;--mute:#9c9c9c;--line:#333;--base:#4a4a4a;--price:#338ced;--you:#e76624;--best:#00a888;--card:#232323}}
-:root[data-theme="dark"]{--bg:#191919;--ink:#efefef;--mute:#9c9c9c;--line:#333;--base:#4a4a4a;--price:#338ced;--you:#e76624;--best:#00a888;--card:#232323}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-main{max-width:860px;margin:0 auto;padding:20px 16px 32px}
-h1{margin:0;font-size:28px}p{margin:6px 0}.mute{color:var(--mute);font-size:13px}
-.stats{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
-.stat{background:var(--card);border-radius:8px;padding:8px 14px;flex:1;min-width:130px}
-.stat b{display:block;font-size:22px}
-svg{display:block;width:100%;touch-action:manipulation;cursor:pointer;user-select:none}
-svg text{font-size:11px;fill:var(--mute)}
-.key{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:4px 0 10px}
-.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
-button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 14px;cursor:pointer}
-button:disabled{opacity:.45;cursor:default}
-.row{display:flex;gap:8px;flex-wrap:wrap}
-#why{margin:14px 0;min-height:48px}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Beat the Solver</title>
+  <meta name="claude:search"
+    content="A small energy scheduling game with made-up prices. Place six one-hour blocks of a factory batch across a day in 15-minute steps, then compare your cost with an exact solver. It can also play your schedule as a rhythm.">
+  <link rel="stylesheet" href="styles.css">
 </head>
+
 <body>
-<main>
-<h1>Beat the solver</h1>
-<p>Your factory has to run a 2 MW batch for <b>6 hours</b> today. Tap the chart to place six 1-hour blocks. Tap a block to remove it.</p>
-<p class="mute">You pay the power price, plus €250 for every MW you add to the site's highest load of the day. Made-up data.</p>
-<div class="stats">
-<div class="stat"><span class="mute">Your cost</span><b id="mine">€0</b><span class="mute" id="split">&nbsp;</span></div>
-<div class="stat"><span class="mute">Blocks placed</span><b id="count">0 / 6</b><span class="mute" id="daylabel">Day 1</span></div>
-<div class="stat"><span class="mute">Solver's cost</span><b id="best">?</b><span class="mute" id="bsplit">place all six first</span></div>
-</div>
-<svg id="chart" tabindex="0" role="application" aria-label="Schedule chart. Arrow keys move by 15 minutes, Shift and arrow by one hour, Enter places or removes a block."></svg>
-<div class="key"><span><i style="background:var(--price)"></i>Price</span><span><i style="background:var(--base)"></i>Site load</span><span><i style="background:var(--you)"></i>Your batch</span><span><i style="background:var(--best)"></i>Solver</span></div>
-<div class="row">
-<button id="reveal" disabled>Show the solver</button>
-<button id="play">Play the rhythm</button>
-<button id="clear">Clear</button>
-<button id="next">New day</button>
-</div>
-<div id="why" aria-live="polite"></div>
-<p class="mute">Made for a 30-minute challenge by Tobechukwu John Ugwuanyi, built with Claude. Unofficial, not affiliated with RIZM. The solver is exact for these rules: it checks every peak limit with dynamic programming, and the text above is filled in from its numbers, not written by a language model.</p>
-</main>
-<script>
-const N=96,L=4,K=6,MW=2,FEE=250,$=id=>document.getElementById(id);
-let day=1,blocks=[],revealed=false,price,base,basePeak,sol,cursor=32,playAt=-1,timer=null,audio=null;
-
-function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
-function makeDay(d){
-  const r=rng(d*9973),bump=(h,c,w)=>Math.exp(-((h-c)**2)/(2*w*w));
-  const am=40+r()*50,solar=20+r()*90,pm=60+r()*70,night=60+r()*30,shift=6+r()*4,end=14+r()*5,load=2+r()*1.5;
-  const wind=r()*85,windAt=1+r()*4,spike=1.5+r()*1.5,spikeAt=7+r()*11;
-  price=[];base=[];let wob=0;
-  for(let i=0;i<N;i++){
-    const h=i/4;
-    price.push(Math.max(-10,Math.round(night+am*bump(h,8,1.6)-solar*bump(h,13,2.4)-wind*bump(h,windAt,1.8)+pm*bump(h,19,1.8)+(r()-.5)*18)));
-    if(i%4===0)wob=(r()-.5)*.8;
-    const on=1/(1+Math.exp(-(h-shift)*2.5))/(1+Math.exp((h-end)*1.8));
-    base.push(Math.round((3+load*on+spike*bump(h,spikeAt,.6)+wob)*10)/10);
-  }
-  basePeak=Math.max(...base);
-  sol=solve();
-}
-const energy=s=>[0,1,2,3].reduce((a,j)=>a+price[s+j]*MW*.25,0);
-function costOf(bl){
-  let e=0,peak=basePeak;
-  for(const s of bl){e+=energy(s);for(let j=0;j<L;j++)peak=Math.max(peak,base[s+j]+MW)}
-  const p=(peak-basePeak)*FEE;return{e,p,total:e+p,peak};
-}
-function solve(){
-  const caps=new Set([basePeak]);base.forEach(b=>{if(b+MW>basePeak)caps.add(b+MW)});
-  let best=null;
-  for(const cap of caps){
-    const f=Array.from({length:N+1},()=>Array(K+1).fill(Infinity)),take=f.map(x=>x.map(()=>false));
-    f[0][0]=0;
-    for(let i=1;i<=N;i++)for(let k=0;k<=K;k++){
-      f[i][k]=f[i-1][k];
-      if(k&&i>=L&&Math.max(...base.slice(i-L,i))+MW<=cap+1e-9){
-        const v=f[i-L][k-1]+energy(i-L);if(v<f[i][k]){f[i][k]=v;take[i][k]=true}
-      }
-    }
-    if(!isFinite(f[N][K]))continue;
-    const bl=[];for(let i=N,k=K;k>0;){if(take[i][k]){bl.unshift(i-L);i-=L;k--}else i--}
-    const c=costOf(bl);if(!best||c.total<best.total-1e-9)best={...c,blocks:bl};
-  }
-  return best;
-}
-const eur=v=>(v<0?"-€":"€")+Math.round(Math.abs(v)).toLocaleString("en-GB");
-const clock=i=>String(Math.floor(i/4)).padStart(2,"0")+":"+String(i%4*15).padStart(2,"0");
-function ranges(bl){const o=[];for(const s of [...bl].sort((a,b)=>a-b)){const l=o[o.length-1];if(l&&l[1]===s)l[1]=s+L;else o.push([s,s+L])}return o.map(([a,b])=>clock(a)+" to "+clock(b)).join(", ")}
-
-function toggle(i){
-  const hit=blocks.findIndex(s=>i>=s&&i<s+L);
-  if(hit>=0)blocks.splice(hit,1);
-  else{
-    if(blocks.length>=K){$("why").textContent="All six blocks are placed. Tap one to move it.";return}
-    const start=[-2,-1,-3,0].map(o=>Math.min(N-L,Math.max(0,i+o))).find(s=>i>=s&&i<s+L&&blocks.every(b=>s+L<=b||b+L<=s));
-    if(start===undefined){$("why").textContent="Not enough room for a full hour there.";return}
-    blocks.push(start);
-  }
-  revealed=false;$("why").textContent="";draw();
-}
-
-let W=800,X0=34;
-function draw(){
-  const svg=$("chart");W=svg.clientWidth||800;const H=330,w=(W-X0-4)/N,x=i=>X0+i*w;
-  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.setAttribute("height",H);
-  const hi=Math.ceil(Math.max(...price)/50)*50,lo=Math.min(0,Math.floor(Math.min(...price)/50)*50);
-  const py=v=>18+(hi-v)/(hi-lo)*102, lm=Math.ceil(basePeak+MW), ly=v=>268-v/lm*108;
-  let o="";const text=(tx,ty,s,a="start")=>o+=`<text x="${tx}" y="${ty}" text-anchor="${a}">${s}</text>`;
-  const rect=(rx,ry,rw,rh,fill,extra="")=>o+=`<rect x="${rx}" y="${ry}" width="${Math.max(0,rw)}" height="${Math.max(0,rh)}" fill="${fill}" ${extra}/>`;
-  const hline=(yy,dash="")=>o+=`<line x1="${X0}" x2="${W-4}" y1="${yy}" y2="${yy}" stroke="var(--line)" ${dash}/>`;
-  text(0,10,"Price, €/MWh");text(0,150,"Load, MW");
-  for(const v of [lo,(hi+lo)/2,hi]){hline(py(v));text(X0-5,py(v)+4,Math.round(v),"end")}
-  for(const v of [0,lm/2,lm]){hline(ly(v));text(X0-5,ly(v)+4,+v.toFixed(1),"end")}
-  for(const s of blocks)rect(x(s),18,w*L,250,"var(--you)",'opacity=".13"');
-  for(let i=0;i<N;i++){
-    rect(x(i),ly(base[i]),w-1,268-ly(base[i]),"var(--base)");
-    if(blocks.some(s=>i>=s&&i<s+L))rect(x(i),ly(base[i]+MW),w-1,ly(base[i])-ly(base[i]+MW)-1,"var(--you)");
-  }
-  o+=`<line x1="${X0}" x2="${W-4}" y1="${ly(basePeak)}" y2="${ly(basePeak)}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".6"/>`;
-  text(W-4,ly(basePeak)-4,"peak without batch","end");
-  let d="";for(let i=0;i<N;i++)d+=(i?"L":"M")+x(i)+" "+py(price[i])+"H"+x(i+1);
-  o+=`<path d="${d}" fill="none" stroke="var(--price)" stroke-width="2"/>`;
-  text(0,287,"You");text(0,303,"Solver");
-  rect(X0,278,W-4-X0,11,"var(--card)");rect(X0,294,W-4-X0,11,"var(--card)");
-  for(const s of blocks)rect(x(s)+1,278,w*L-2,11,"var(--you)",'rx="3"');
-  if(revealed)for(const s of sol.blocks)rect(x(s)+1,294,w*L-2,11,"var(--best)",'rx="3"');
-  for(let h=0;h<=24;h+=W<500?6:3)text(x(h*4),322,String(h).padStart(2,"0")+":00",h===0?"start":h===24?"end":"middle");
-  const mark=playAt>=0?playAt:(document.activeElement===svg?cursor:-1);
-  if(mark>=0)rect(x(mark),18,w,287,"var(--ink)",'opacity=".25"');
-  o+=`<rect x="${X0}" y="18" width="${W-X0-4}" height="287" fill="transparent"><title></title></rect>`;
-  svg.innerHTML=o;
-
-  const c=costOf(blocks);
-  $("mine").textContent=eur(c.total);$("split").textContent=`energy ${eur(c.e)} + peak ${eur(c.p)}`;
-  $("count").textContent=`${blocks.length} / ${K}`;$("daylabel").textContent="Day "+day;
-  $("reveal").disabled=blocks.length<K;
-  $("best").textContent=revealed?eur(sol.total):"?";
-  $("bsplit").textContent=revealed?`energy ${eur(sol.e)} + peak ${eur(sol.p)}`:(blocks.length<K?"place all six first":"ready when you are");
-  if(revealed)explain();
-}
-function explain(){
-  const c=costOf(blocks),gap=c.total-sol.total;
-  const part=(v,more,less)=>Math.abs(v)<.5?"":v>0?`you paid ${eur(v)} more ${more}`:`you paid ${eur(-v)} less ${less}`;
-  const parts=[part(c.e-sol.e,"for energy","for energy"),part(c.p-sol.p,"for raising the peak","for raising the peak")].filter(Boolean).join(", and ");
-  $("why").innerHTML=(gap<.5?"<b>You matched the solver.</b> No cheaper schedule exists for this day.":
-    `<b>The solver is ${eur(gap)} cheaper.</b> Compared with it, ${parts}.`)+`<br><span class="mute">Solver runs: ${ranges(sol.blocks)}.</span>`;
-}
-
-const svg=$("chart");
-function slotAt(e){const b=svg.getBoundingClientRect(),vx=(e.clientX-b.left)/b.width*W;return Math.floor((vx-X0)/((W-X0-4)/N))}
-svg.addEventListener("click",e=>{const i=slotAt(e);if(i>=0&&i<N){cursor=i;toggle(i)}});
-svg.addEventListener("keydown",e=>{
-  const step=e.shiftKey?4:1;
-  if(e.key==="ArrowLeft")cursor=Math.max(0,cursor-step);
-  else if(e.key==="ArrowRight")cursor=Math.min(N-1,cursor+step);
-  else if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle(cursor);return}
-  else return;
-  e.preventDefault();draw();
-});
-svg.addEventListener("focus",()=>setTimeout(draw));svg.addEventListener("blur",draw);
-function stop(){clearInterval(timer);timer=null;playAt=-1;$("play").textContent="Play the rhythm"}
-function tone(f,len,vol,type){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);if(type==="sine")o.frequency.exponentialRampToValueAtTime(f/3,t+len);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+len)}
-$("play").onclick=()=>{
-  if(timer){stop();draw();return}
-  try{audio=audio||new AudioContext();audio.resume()}catch(e){audio=null}
-  $("play").textContent="Stop";playAt=-1;
-  timer=setInterval(()=>{
-    if(++playAt>=N){stop();draw();return}
-    if(audio){
-      if(playAt%2===0)tone(220+price[playAt]*3,.07,.06,"triangle");
-      if(blocks.some(s=>playAt>=s&&playAt<s+L)&&playAt%2===0)tone(150,.16,.4,"sine");
-    }
-    draw();
-  },75);
-};
-$("reveal").onclick=()=>{revealed=true;draw()};
-$("clear").onclick=()=>{stop();blocks=[];revealed=false;$("why").textContent="";draw()};
-$("next").onclick=()=>{stop();day++;blocks=[];revealed=false;$("why").textContent="";makeDay(day);draw()};
-addEventListener("resize",draw);
-function start(s){if(s&&s.day){day=s.day;blocks=s.blocks||[];revealed=!!s.revealed}makeDay(day);draw()}
-window.claude?.hot?.snapshot(()=>({day,blocks,revealed}));
-window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
-</script>
+  <main>
+    <h1>Beat the solver</h1>
+    <p>Your factory has to run a 2 MW batch for <b>6 hours</b> today. Tap the chart to place six 1-hour blocks. Tap a
+      block to remove it.</p>
+    <p class="mute">You pay the power price, plus €250 for every MW you add to the site's highest load of the day.
+      Made-up data.</p>
+    <div class="stats">
+      <div class="stat"><span class="mute">Your cost</span><b id="mine">€0</b><span class="mute"
+          id="split">&nbsp;</span></div>
+      <div class="stat"><span class="mute">Blocks placed</span><b id="count">0 / 6</b><span class="mute"
+          id="daylabel">Day 1</span></div>
+      <div class="stat"><span class="mute">Solver's cost</span><b id="best">?</b><span class="mute" id="bsplit">place
+          all six first</span></div>
+    </div>
+    <svg id="chart" tabindex="0" role="application"
+      aria-label="Schedule chart. Arrow keys move by 15 minutes, Shift and arrow by one hour, Enter places or removes a block."></svg>
+    <div class="key"><span><i style="background:var(--price)"></i>Price</span><span><i
+          style="background:var(--base)"></i>Site load</span><span><i style="background:var(--you)"></i>Your
+        batch</span><span><i style="background:var(--best)"></i>Solver</span></div>
+    <div class="row">
+      <button id="reveal" disabled>Show the solver</button>
+      <button id="play" disabled>Play the rhythm</button>
+      <button id="clear">Clear</button>
+      <button id="next">New day</button>
+    </div>
+    <div id="why" aria-live="polite"></div>
+    <p class="mute">Made for a 30-minute challenge by Tobechukwu John Ugwuanyi. Unofficial, not
+      affiliated with RIZM. The solver is exact for these rules: it checks every peak limit with dynamic programming,
+      and the text above is filled in from its numbers, not written by a language model.</p>
+  </main>
+  <script src="script.js"></script>
 </body>
+
 </html>

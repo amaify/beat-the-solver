@@ -1,0 +1,141 @@
+    :root {
+      --bg: #fff;
+      --ink: #191919;
+      --mute: #666;
+      --line: #e6e6e6;
+      --base: #c9c9c9;
+      --price: #257de0;
+      --you: #f47230;
+      --best: #00b894;
+      --card: #f6f6f4
+    }
+
+    @media (prefers-color-scheme:dark) {
+      :root:where(:not([data-theme="light"])) {
+        --bg: #191919;
+        --ink: #efefef;
+        --mute: #9c9c9c;
+        --line: #333;
+        --base: #4a4a4a;
+        --price: #338ced;
+        --you: #e76624;
+        --best: #00a888;
+        --card: #232323
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #191919;
+      --ink: #efefef;
+      --mute: #9c9c9c;
+      --line: #333;
+      --base: #4a4a4a;
+      --price: #338ced;
+      --you: #e76624;
+      --best: #00a888;
+      --card: #232323
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.5 system-ui, sans-serif
+    }
+
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 20px 16px 32px
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px
+    }
+
+    p {
+      margin: 6px 0
+    }
+
+    .mute {
+      color: var(--mute);
+      font-size: 13px
+    }
+
+    .stats {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 14px 0
+    }
+
+    .stat {
+      background: var(--card);
+      border-radius: 8px;
+      padding: 8px 14px;
+      flex: 1;
+      min-width: 130px
+    }
+
+    .stat b {
+      display: block;
+      font-size: 22px
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      touch-action: manipulation;
+      cursor: pointer;
+      user-select: none
+    }
+
+    svg text {
+      font-size: 11px;
+      fill: var(--mute)
+    }
+
+    .key {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--mute);
+      margin: 4px 0 10px
+    }
+
+    .key i {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 5px
+    }
+
+    button {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer
+    }
+
+    button:disabled {
+      opacity: .45;
+      cursor: default
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap
+    }
+
+    #why {
+      margin: 14px 0;
+      min-height: 48px
+    }
+  
